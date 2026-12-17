@@ -1,0 +1,61 @@
+train,trainName,station,stationName,arrival,departure,route,seq
+12004,Lucknow Swarna Shatabdi,NDLS,New Delhi,,06:10,NDLS-CNB-LKO,1
+12004,Lucknow Swarna Shatabdi,CNB,Kanpur Central,11:20,11:25,NDLS-CNB-LKO,2
+12004,Lucknow Swarna Shatabdi,LKO,Lucknow Charbagh,12:55,,NDLS-CNB-LKO,3
+12302,Howrah Rajdhani Express,NDLS,New Delhi,,16:50,NDLS-CNB-PRYJ-DDU-HWH,1
+12302,Howrah Rajdhani Express,CNB,Kanpur Central,21:32,21:37,NDLS-CNB-PRYJ-DDU-HWH,2
+12302,Howrah Rajdhani Express,PRYJ,Prayagraj Jn,23:43,23:45,NDLS-CNB-PRYJ-DDU-HWH,3
+12302,Howrah Rajdhani Express,DDU,Pt DD Upadhyaya Jn,01:28,01:38,NDLS-CNB-PRYJ-DDU-HWH,4
+12310,Tejas Rajdhani Express,NDLS,New Delhi,,17:10,NDLS-CNB-PRYJ-PNBE,1
+12310,Tejas Rajdhani Express,CNB,Kanpur Central,21:52,21:57,NDLS-CNB-PRYJ-PNBE,2
+12310,Tejas Rajdhani Express,PRYJ,Prayagraj Jn,00:05,00:07,NDLS-CNB-PRYJ-PNBE,3
+12310,Tejas Rajdhani Express,PNBE,Patna Jn,04:40,,NDLS-CNB-PRYJ-PNBE,4
+22436,Vande Bharat Express,NDLS,New Delhi,,06:00,NDLS-CNB-PRYJ-BSB,1
+22436,Vande Bharat Express,CNB,Kanpur Central,10:08,10:10,NDLS-CNB-PRYJ-BSB,2
+22436,Vande Bharat Express,PRYJ,Prayagraj Jn,12:08,12:10,NDLS-CNB-PRYJ-BSB,3
+22436,Vande Bharat Express,BSB,Varanasi Jn,14:00,,NDLS-CNB-PRYJ-BSB,4
+12418,Prayagraj Express,NDLS,New Delhi,,22:10,NDLS-CNB-PRYJ,1
+12418,Prayagraj Express,CNB,Kanpur Central,04:15,04:20,NDLS-CNB-PRYJ,2
+12418,Prayagraj Express,PRYJ,Prayagraj Jn,07:00,,NDLS-CNB-PRYJ,3
+12560,Shiv Ganga Express,NDLS,New Delhi,,20:05,NDLS-CNB-PRYJ-BSB,1
+12560,Shiv Ganga Express,CNB,Kanpur Central,01:00,01:05,NDLS-CNB-PRYJ-BSB,2
+12560,Shiv Ganga Express,PRYJ,Prayagraj Jn,03:45,03:55,NDLS-CNB-PRYJ-BSB,3
+12560,Shiv Ganga Express,BSB,Varanasi Jn,06:15,,NDLS-CNB-PRYJ-BSB,4
+12394,Sampoorna Kranti Express,NDLS,New Delhi,,17:30,NDLS-CNB-PNBE,1
+12394,Sampoorna Kranti Express,CNB,Kanpur Central,22:22,22:27,NDLS-CNB-PNBE,2
+12394,Sampoorna Kranti Express,PNBE,Patna Jn,06:35,,NDLS-CNB-PNBE,3
+12304,Poorva Express,NDLS,New Delhi,,17:40,NDLS-CNB-PRYJ-PNBE,1
+12304,Poorva Express,CNB,Kanpur Central,23:05,23:10,NDLS-CNB-PRYJ-PNBE,2
+12304,Poorva Express,PRYJ,Prayagraj Jn,01:20,01:25,NDLS-CNB-PRYJ-PNBE,3
+12304,Poorva Express,PNBE,Patna Jn,06:50,,NDLS-CNB-PRYJ-PNBE,4
+12368,Vikramshila Express,NDLS,New Delhi,,13:15,NDLS-CNB-DDU-PNBE,1
+12368,Vikramshila Express,CNB,Kanpur Central,18:30,18:35,NDLS-CNB-DDU-PNBE,2
+12368,Vikramshila Express,DDU,Pt DD Upadhyaya Jn,23:40,23:50,NDLS-CNB-DDU-PNBE,3
+12368,Vikramshila Express,PNBE,Patna Jn,02:35,,NDLS-CNB-DDU-PNBE,4
+20802,Magadh Express,NDLS,New Delhi,,21:05,NDLS-CNB-PRYJ-PNBE,1
+20802,Magadh Express,CNB,Kanpur Central,02:15,02:20,NDLS-CNB-PRYJ-PNBE,2
+20802,Magadh Express,PRYJ,Prayagraj Jn,05:25,05:30,NDLS-CNB-PRYJ-PNBE,3
+20802,Magadh Express,PNBE,Patna Jn,12:15,,NDLS-CNB-PRYJ-PNBE,4
+12452,Shram Shakti Express,NDLS,New Delhi,,23:55,NDLS-CNB,1
+12452,Shram Shakti Express,CNB,Kanpur Central,06:20,,NDLS-CNB,2
+12428,Anand Vihar Rewa Express,CNB,Kanpur Central,04:55,05:00,CNB-PRYJ,1
+12428,Anand Vihar Rewa Express,PRYJ,Prayagraj Jn,08:05,,CNB-PRYJ,2
+14164,Sangam Express,CNB,Kanpur Central,04:05,04:15,CNB-PRYJ,1
+14164,Sangam Express,PRYJ,Prayagraj Jn,08:25,,CNB-PRYJ,2
+12176,Chambal Express,CNB,Kanpur Central,12:05,12:10,CNB-PRYJ-HWH,1
+12176,Chambal Express,PRYJ,Prayagraj Jn,15:40,15:45,CNB-PRYJ-HWH,2
+12582,Banaras Superfast,NDLS,New Delhi,,22:50,NDLS-CNB-PRYJ-BSB,1
+12582,Banaras Superfast,CNB,Kanpur Central,04:40,04:45,NDLS-CNB-PRYJ-BSB,2
+12582,Banaras Superfast,PRYJ,Prayagraj Jn,07:20,07:25,NDLS-CNB-PRYJ-BSB,3
+12582,Banaras Superfast,BSB,Varanasi Jn,10:00,,NDLS-CNB-PRYJ-BSB,4
+22416,New Delhi Vande Bharat,NDLS,New Delhi,,15:00,NDLS-CNB-PRYJ-BSB,1
+22416,New Delhi Vande Bharat,CNB,Kanpur Central,19:08,19:10,NDLS-CNB-PRYJ-BSB,2
+22416,New Delhi Vande Bharat,PRYJ,Prayagraj Jn,21:11,21:13,NDLS-CNB-PRYJ-BSB,3
+22416,New Delhi Vande Bharat,BSB,Varanasi Jn,23:00,,NDLS-CNB-PRYJ-BSB,4
+12306,Kolkata Rajdhani Express,NDLS,New Delhi,,16:50,NDLS-CNB-PRYJ-PNBE,1
+12306,Kolkata Rajdhani Express,CNB,Kanpur Central,21:35,21:40,NDLS-CNB-PRYJ-PNBE,2
+12306,Kolkata Rajdhani Express,PRYJ,Prayagraj Jn,23:45,23:47,NDLS-CNB-PRYJ-PNBE,3
+12306,Kolkata Rajdhani Express,PNBE,Patna Jn,04:30,,NDLS-CNB-PRYJ-PNBE,4
+12488,Seemanchal Express,CNB,Kanpur Central,14:15,14:20,CNB-PRYJ-DDU-PNBE,1
+12488,Seemanchal Express,PRYJ,Prayagraj Jn,17:00,17:05,CNB-PRYJ-DDU-PNBE,2
+12488,Seemanchal Express,PNBE,Patna Jn,23:10,,CNB-PRYJ-DDU-PNBE,3

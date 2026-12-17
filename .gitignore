@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+
+# Build outputs
+frontend/dist/
+dist/
+.aws-sam/
+
+# Local runtime state / logs
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.*
+backend/data/db.json

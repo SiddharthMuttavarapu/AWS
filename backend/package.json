@@ -1,0 +1,13 @@
+{
+  "name": "fog-mode-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fog Mode backend API, Risk Engine, and Checker Lambda (local DynamoDB/SNS mock + AWS SAM ready)",
+  "scripts": {
+    "start": "node src/local-server.mjs",
+    "dev": "node --watch src/local-server.mjs",
+    "seed": "node src/seed.mjs",
+    "check": "node src/run-checker-once.mjs"
+  }
+}
