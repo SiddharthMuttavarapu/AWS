@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Sliders, Radio, CloudFog, Zap, Play } from 'lucide-react';
+import { X } from 'lucide-react';
 
 const SOURCE_MODES = [
-  { id: 'SIMULATED', label: 'SIMULATED', desc: 'Interactive delay sliders & fog toggle' },
-  { id: 'RECORDED', label: 'RECORDED', desc: 'Replay Jan North India dense fog' },
-  { id: 'LIVE', label: 'LIVE', desc: 'Live API (2 retries -> fallback)' },
+  { id: 'LIVE', label: 'LIVE' },
+  { id: 'SIMULATED', label: 'SIMULATED' },
 ];
 
 export default function DemoControlPanel({
+  open,
+  onClose,
   tripData,
   onSimulate,
   onRunChecker,
@@ -18,7 +19,7 @@ export default function DemoControlPanel({
 
   const [delayA, setDelayA] = useState(evalData?.delayA ?? 0);
   const [delayB, setDelayB] = useState(evalData?.delayB ?? 0);
-  const [sourceMode, setSourceMode] = useState(trip?.sourceMode || 'SIMULATED');
+  const [sourceMode, setSourceMode] = useState(trip?.sourceMode || 'LIVE');
   const [fogOverride, setFogOverride] = useState(trip?.fogOverride || 'AUTO');
 
   useEffect(() => {
@@ -27,230 +28,308 @@ export default function DemoControlPanel({
       setDelayB(evalData.delayB ?? 0);
     }
     if (trip) {
-      setSourceMode(trip.sourceMode || 'SIMULATED');
+      setSourceMode(trip.sourceMode === 'SIMULATED' ? 'SIMULATED' : 'LIVE');
       setFogOverride(trip.fogOverride || 'AUTO');
     }
   }, [trip?.tripId, trip?.sourceMode, trip?.fogOverride, evalData?.delayA, evalData?.delayB]);
 
-  if (!trip) return null;
+  if (!open || !trip) return null;
 
   const applySimulation = (overrides = {}) => {
-    const next = {
+    const nextMode = overrides.sourceMode || sourceMode;
+    onSimulate({
       delayA,
       delayB,
-      sourceMode,
+      sourceMode: nextMode,
       fogOverride,
       ...overrides,
-    };
-    onSimulate(next);
+    });
   };
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Sliders className="h-5 w-5 text-amber-400" />
-          <h2 className="text-base font-semibold text-white">Demo Control Panel</h2>
-        </div>
-        <button
-          type="button"
-          onClick={onRunChecker}
-          disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-500 hover:text-cyan-300 disabled:opacity-50"
-        >
-          <Play className="h-3.5 w-3.5" />
-          Run 5m Checker Cycle
-        </button>
-      </div>
+    <div className="fixed inset-0 z-50 flex items-end justify-end md:items-stretch">
+      {/* Quiet click-away scrim so canvas remains visible behind/beside */}
+      <div
+        className="fixed inset-0 bg-[#141413]/15"
+        onClick={onClose}
+        aria-hidden="true"
+      />
 
-      {/* Source Mode Toggle */}
-      <div className="mb-4">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-300">
-          <Radio className="h-3.5 w-3.5 text-cyan-400" />
-          Data Source Mode
+      {/* Slide-over drawer (Desktop) / Bottom sheet (Mobile) */}
+      <aside
+        role="dialog"
+        aria-label="Demo Simulator"
+        className="relative z-10 max-h-[88vh] w-full overflow-y-auto rounded-t-2xl border-t border-[#D6D1C4] bg-white px-5 py-5 md:max-h-none md:w-[420px] md:rounded-none md:border-t-0 md:border-l md:px-6 md:py-6"
+      >
+        <div className="flex items-center justify-between border-b border-[#D6D1C4] pb-4">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#141413]">Simulate</h2>
+            <p className="font-mono-rail text-xs text-[#6B655C]">
+              {trip.legs.leg1.train} → {trip.legs.leg2.train} at {trip.junction}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close simulator"
+            className="inline-flex h-12 w-12 items-center justify-center rounded-full text-[#6B655C] hover:bg-[#F5F2EB] hover:text-[#141413]"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          {SOURCE_MODES.map((m) => {
-            const active = sourceMode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setSourceMode(m.id);
-                  applySimulation({ sourceMode: m.id });
+
+        <div className="mt-5 space-y-6">
+          {/* Source Mode Segmented Control (2 clean tabs: LIVE & SIMULATED) */}
+          <div>
+            <div className="font-mono-rail mb-2 text-[11px] font-bold uppercase tracking-wider text-[#6B655C]">
+              Source Mode
+            </div>
+            <div className="grid grid-cols-2 border border-[#D6D1C4]">
+              {SOURCE_MODES.map((m) => {
+                const active = sourceMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSourceMode(m.id);
+                      if (m.id === 'LIVE') {
+                        setFogOverride('AUTO');
+                        applySimulation({ sourceMode: 'LIVE', fogOverride: 'AUTO' });
+                      } else {
+                        applySimulation({ sourceMode: 'SIMULATED' });
+                      }
+                    }}
+                    className={`font-mono-rail min-h-[48px] text-xs font-bold transition ${
+                      active
+                        ? 'bg-[#141413] text-white'
+                        : 'bg-white text-[#141413] hover:bg-[#F5F2EB]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+            {sourceMode === 'LIVE' && (
+              <p className="mt-1.5 text-xs text-[#6B655C]">
+                Drag a slider or pick a fog preset below to switch into SIMULATED mode.
+              </p>
+            )}
+          </div>
+
+          {/* Sliders (dragging switches seamlessly to SIMULATED) */}
+          <div className="space-y-4">
+            <div>
+              <div className="flex items-baseline justify-between">
+                <label className="text-sm font-medium text-[#141413]">
+                  Train A ({trip.legs.leg1.train}) delay
+                </label>
+                <span className="font-mono-rail text-sm font-bold text-[#141413]">
+                  {delayA >= 0 ? `+${delayA}m` : `${delayA}m`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-10}
+                max={120}
+                step={5}
+                value={delayA}
+                onChange={(e) => setDelayA(Number(e.target.value))}
+                onMouseUp={(e) => {
+                  setSourceMode('SIMULATED');
+                  applySimulation({
+                    sourceMode: 'SIMULATED',
+                    delayA: Number(e.currentTarget.value),
+                  });
                 }}
-                className={`rounded-xl border px-3 py-2 text-left transition ${
-                  active
-                    ? 'border-cyan-400 bg-cyan-500/15 text-white'
-                    : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                }`}
-              >
-                <div className="text-xs font-bold">{m.label}</div>
-                <div className="mt-0.5 text-[10px] opacity-80">{m.desc}</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Simulate Delay Sliders */}
-      <div className={`space-y-4 ${sourceMode !== 'SIMULATED' ? 'opacity-50' : ''}`}>
-        <div>
-          <div className="mb-1 flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-300">
-              Simulate Delay — Train A ({trip.legs.leg1.train})
-            </span>
-            <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
-              {delayA >= 0 ? `+${delayA}` : delayA} mins
-            </span>
-          </div>
-          <input
-            type="range"
-            min={-10}
-            max={120}
-            step={5}
-            disabled={sourceMode !== 'SIMULATED'}
-            value={delayA}
-            onChange={(e) => setDelayA(Number(e.target.value))}
-            onMouseUp={(e) => applySimulation({ delayA: Number(e.currentTarget.value) })}
-            onTouchEnd={(e) => applySimulation({ delayA: Number(e.currentTarget.value) })}
-            onKeyUp={(e) => applySimulation({ delayA: Number(e.currentTarget.value) })}
-            className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-amber-400"
-          />
-          <div className="mt-1 flex justify-between text-[10px] text-slate-500">
-            <span>-10m (Early)</span>
-            <span>0m</span>
-            <span>+30m</span>
-            <span>+60m</span>
-            <span>+120m (Severe Fog)</span>
-          </div>
-        </div>
-
-        <div>
-          <div className="mb-1 flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-300">
-              Simulate Delay — Train B ({trip.legs.leg2.train})
-            </span>
-            <span className="rounded-md bg-slate-800 px-2 py-0.5 font-bold text-slate-200">
-              {delayB >= 0 ? `+${delayB}` : delayB} mins
-            </span>
-          </div>
-          <input
-            type="range"
-            min={-10}
-            max={90}
-            step={5}
-            disabled={sourceMode !== 'SIMULATED'}
-            value={delayB}
-            onChange={(e) => setDelayB(Number(e.target.value))}
-            onMouseUp={(e) => applySimulation({ delayB: Number(e.currentTarget.value) })}
-            onTouchEnd={(e) => applySimulation({ delayB: Number(e.currentTarget.value) })}
-            onKeyUp={(e) => applySimulation({ delayB: Number(e.currentTarget.value) })}
-            className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-slate-800 accent-cyan-400"
-          />
-        </div>
-
-        {/* Fog Override Toggle for Live Demo */}
-        <div>
-          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-300">
-            <CloudFog className="h-3.5 w-3.5 text-cyan-400" />
-            Fog Weather Condition (Demo Override)
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'AUTO', label: 'Live Open-Meteo' },
-              { id: 'DENSE_FOG', label: 'Dense Fog (120m)' },
-              { id: 'CLEAR', label: 'Clear Sky' },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                disabled={busy || sourceMode !== 'SIMULATED'}
-                onClick={() => {
-                  setFogOverride(opt.id);
-                  applySimulation({ fogOverride: opt.id });
+                onTouchEnd={(e) => {
+                  setSourceMode('SIMULATED');
+                  applySimulation({
+                    sourceMode: 'SIMULATED',
+                    delayA: Number(e.currentTarget.value),
+                  });
                 }}
-                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                  fogOverride === opt.id
-                    ? 'border-cyan-400 bg-cyan-500/15 text-cyan-200'
-                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
+                onKeyUp={(e) => {
+                  setSourceMode('SIMULATED');
+                  applySimulation({
+                    sourceMode: 'SIMULATED',
+                    delayA: Number(e.currentTarget.value),
+                  });
+                }}
+                className="rail-slider"
+              />
+              <div className="font-mono-rail flex justify-between text-[10px] text-[#6B655C]">
+                <span>-10m</span>
+                <span>0m</span>
+                <span>+30m</span>
+                <span>+60m</span>
+                <span>+120m</span>
+              </div>
+            </div>
 
-        {/* 1-Click Demo Presets */}
-        <div className="border-t border-slate-800 pt-3">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-400">
-            <Zap className="h-3.5 w-3.5 text-amber-400" />
-            Quick Demo Scenarios
+            <div>
+              <div className="flex items-baseline justify-between">
+                <label className="text-sm font-medium text-[#141413]">
+                  Train B ({trip.legs.leg2.train}) delay
+                </label>
+                <span className="font-mono-rail text-sm font-bold text-[#141413]">
+                  {delayB >= 0 ? `+${delayB}m` : `${delayB}m`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-10}
+                max={90}
+                step={5}
+                value={delayB}
+                onChange={(e) => setDelayB(Number(e.target.value))}
+                onMouseUp={(e) => {
+                  setSourceMode('SIMULATED');
+                  applySimulation({
+                    sourceMode: 'SIMULATED',
+                    delayB: Number(e.currentTarget.value),
+                  });
+                }}
+                onTouchEnd={(e) => {
+                  setSourceMode('SIMULATED');
+                  applySimulation({
+                    sourceMode: 'SIMULATED',
+                    delayB: Number(e.currentTarget.value),
+                  });
+                }}
+                onKeyUp={(e) => {
+                  setSourceMode('SIMULATED');
+                  applySimulation({
+                    sourceMode: 'SIMULATED',
+                    delayB: Number(e.currentTarget.value),
+                  });
+                }}
+                className="rail-slider"
+              />
+            </div>
+
+            {/* Fog Override */}
+            <div>
+              <div className="font-mono-rail mb-2 text-[11px] font-bold uppercase tracking-wider text-[#6B655C]">
+                Fog Override
+              </div>
+              <div className="grid grid-cols-3 border border-[#D6D1C4]">
+                {[
+                  { id: 'AUTO', label: 'Live' },
+                  { id: 'DENSE_FOG', label: 'Dense Fog (120m)' },
+                  { id: 'CLEAR', label: 'Clear' },
+                ].map((opt) => {
+                  const active = fogOverride === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const nextMode = opt.id === 'AUTO' ? sourceMode : 'SIMULATED';
+                        setSourceMode(nextMode);
+                        setFogOverride(opt.id);
+                        applySimulation({
+                          sourceMode: nextMode,
+                          fogOverride: opt.id,
+                        });
+                      }}
+                      className={`min-h-[48px] px-2 text-xs font-semibold transition ${
+                        active
+                          ? opt.id === 'DENSE_FOG'
+                            ? 'bg-[#DC2626] text-white'
+                            : 'bg-[#141413] text-white'
+                          : 'bg-white text-[#141413] hover:bg-[#F5F2EB]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="border-t border-[#D6D1C4] pt-4">
+              <div className="font-mono-rail mb-2 text-[11px] font-bold uppercase tracking-wider text-[#6B655C]">
+                Quick Presets
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setSourceMode('SIMULATED');
+                    setDelayA(0);
+                    setDelayB(0);
+                    setFogOverride('AUTO');
+                    applySimulation({
+                      sourceMode: 'SIMULATED',
+                      delayA: 0,
+                      delayB: 0,
+                      fogOverride: 'AUTO',
+                    });
+                  }}
+                  className="min-h-[48px] border border-[#D6D1C4] px-2 text-xs font-semibold text-[#15803D] hover:border-[#15803D]"
+                >
+                  On-Time
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setSourceMode('SIMULATED');
+                    setDelayA(15);
+                    setDelayB(0);
+                    setFogOverride('DENSE_FOG');
+                    applySimulation({
+                      sourceMode: 'SIMULATED',
+                      delayA: 15,
+                      delayB: 0,
+                      fogOverride: 'DENSE_FOG',
+                    });
+                  }}
+                  className="min-h-[48px] border border-[#D6D1C4] px-2 text-xs font-semibold text-[#D97706] hover:border-[#D97706]"
+                >
+                  Fog +15m
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setSourceMode('SIMULATED');
+                    setDelayA(40);
+                    setDelayB(0);
+                    setFogOverride('DENSE_FOG');
+                    applySimulation({
+                      sourceMode: 'SIMULATED',
+                      delayA: 40,
+                      delayB: 0,
+                      fogOverride: 'DENSE_FOG',
+                    });
+                  }}
+                  className="min-h-[48px] border border-[#D6D1C4] px-2 text-xs font-semibold text-[#DC2626] hover:border-[#DC2626]"
+                >
+                  Fog +40m
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+
+          <div className="border-t border-[#D6D1C4] pt-4">
             <button
               type="button"
+              onClick={onRunChecker}
               disabled={busy}
-              onClick={() => {
-                setSourceMode('SIMULATED');
-                setDelayA(0);
-                setDelayB(0);
-                setFogOverride('AUTO');
-                applySimulation({
-                  sourceMode: 'SIMULATED',
-                  delayA: 0,
-                  delayB: 0,
-                  fogOverride: 'AUTO',
-                });
-              }}
-              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+              className="min-h-[48px] w-full bg-[#141413] px-4 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
             >
-              Reset On-Time (SAFE)
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setSourceMode('SIMULATED');
-                setDelayA(15);
-                setDelayB(0);
-                setFogOverride('DENSE_FOG');
-                applySimulation({
-                  sourceMode: 'SIMULATED',
-                  delayA: 15,
-                  delayB: 0,
-                  fogOverride: 'DENSE_FOG',
-                });
-              }}
-              className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
-            >
-              Dense Fog +15m (TIGHT)
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setSourceMode('SIMULATED');
-                setDelayA(40);
-                setDelayB(0);
-                setFogOverride('DENSE_FOG');
-                applySimulation({
-                  sourceMode: 'SIMULATED',
-                  delayA: 40,
-                  delayB: 0,
-                  fogOverride: 'DENSE_FOG',
-                });
-              }}
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20"
-            >
-              Severe Fog +40m (MISSED)
+              Run 5m Checker
             </button>
           </div>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

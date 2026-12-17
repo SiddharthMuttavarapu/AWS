@@ -39,8 +39,9 @@ assert.ok(getRes.data.fogInfo.junction.station === 'CNB');
 assert.equal(getRes.data.fogInfo.liveOpenMeteo[0].source, 'OPEN-METEO-LIVE');
 console.log('2. GET /trips/:id OK -> Open-Meteo visibility:', getRes.data.fogInfo.liveOpenMeteo[0].visibilityMeters + 'm');
 
-// 3. Simulate +25m delay -> buffer = 30 - 25 = 5m -> TIGHT (should create alert + 2 backup trains)
+// 3. Switch to SIMULATED +25m delay -> buffer = 30 - 25 = 5m -> TIGHT (should create alert + 2 backup trains)
 const tightRes = await callApi('POST', `/trips/${tripId}/simulate`, {
+  sourceMode: 'SIMULATED',
   delayA: 25,
   delayB: 0,
   fogOverride: 'CLEAR',
@@ -81,19 +82,21 @@ assert.equal(invalidRes.data.evaluation.delayA, 26);
 assert.ok(invalidRes.data.warnings.length > 0);
 console.log('6. Delay validation (-10..1000) OK -> warning:', invalidRes.data.warnings[0]);
 
-// 7. LIVE mode -> 2 retries fail -> fallback to RECORDED + Low confidence
+// 7. LIVE mode (no LIVE_RAIL_API_URL) -> keeps 0m scheduled delays, railFeedStatus: offline, Low confidence, live Open-Meteo
 const liveRes = await callApi('POST', `/trips/${tripId}/simulate`, {
   sourceMode: 'LIVE',
 });
-assert.equal(liveRes.data.evaluation.fallbackFromLive, true);
+assert.equal(liveRes.data.evaluation.railFeedStatus, 'offline');
+assert.ok(liveRes.data.evaluation.railFeedMessage.includes('Live rail delay API not configured'));
+assert.equal(liveRes.data.evaluation.delayA, 0);
 assert.equal(liveRes.data.evaluation.confidence, 'Low');
-assert.equal(liveRes.data.delayAInfo.retryLog.length, 3);
-console.log('7. LIVE mode retry + fallback + Low confidence OK');
+assert.equal(liveRes.data.fogInfo.liveOpenMeteo[0].source, 'OPEN-METEO-LIVE');
+console.log('7. LIVE mode offline rail feed + scheduled 0m + live Open-Meteo OK');
 
 // 8. GET /alerts
 const alertsRes = await callApi('GET', '/alerts', null, { tripId });
 assert.equal(alertsRes.status, 200);
-assert.equal(alertsRes.data.alerts.length, 2); // SAFE->TIGHT and TIGHT->MISSED
+assert.equal(alertsRes.data.alerts.length, 3); // SAFE->TIGHT, TIGHT->MISSED, MISSED->SAFE
 console.log('8. GET /alerts OK -> count:', alertsRes.data.alerts.length);
 
 // Reset clean demo db for user

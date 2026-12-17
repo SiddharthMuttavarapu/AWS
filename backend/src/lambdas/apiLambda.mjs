@@ -144,7 +144,7 @@ export async function handler(event) {
       changeMin,
       heavyLuggage,
       email,
-      sourceMode: body.sourceMode || 'SIMULATED',
+      sourceMode: body.sourceMode || 'LIVE',
       fogOverride: body.fogOverride || 'AUTO',
       lastState: null,
       lastChecked: now,
@@ -203,7 +203,7 @@ export async function handler(event) {
     const now = new Date().toISOString();
     const warnings = [];
 
-    if (body.sourceMode && ['SIMULATED', 'RECORDED', 'LIVE'].includes(body.sourceMode)) {
+    if (body.sourceMode && ['SIMULATED', 'LIVE'].includes(body.sourceMode)) {
       trip.sourceMode = body.sourceMode;
     }
     if (body.fogOverride && ['AUTO', 'DENSE_FOG', 'CLEAR'].includes(body.fogOverride)) {

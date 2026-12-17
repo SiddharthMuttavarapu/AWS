@@ -1,25 +1,49 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CloudFog, TrainFront } from 'lucide-react';
+import { ArrowRightLeft, Bell, Sliders, TrainFront } from 'lucide-react';
 import { api } from './api.js';
 import TripForm from './components/TripForm.jsx';
 import StatusDashboard from './components/StatusDashboard.jsx';
 import DemoControlPanel from './components/DemoControlPanel.jsx';
+import BackupsPanel from './components/BackupsPanel.jsx';
 import AlertHistoryPanel from './components/AlertHistoryPanel.jsx';
+import SourceIndicator from './components/SourceIndicator.jsx';
+import {
+  loadAlertPrefs,
+  loadAppCache,
+  loadTipDismissed,
+  saveAlertPrefs,
+  saveAppCache,
+  saveTipDismissed,
+} from './utils/cache.js';
 
 export default function App() {
+  const [mobileTab, setMobileTab] = useState('trip'); // trip | backups | alerts
+  const [simOpen, setSimOpen] = useState(false);
+  const [newTripOpen, setNewTripOpen] = useState(false);
+
   const [timetable, setTimetable] = useState(null);
   const [trips, setTrips] = useState([]);
   const [activeTripId, setActiveTripId] = useState('');
   const [tripData, setTripData] = useState(null);
   const [alerts, setAlerts] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState('');
-  const [error, setError] = useState('');
 
-  const showToast = (msg) => {
+  const [alertPrefs, setAlertPrefs] = useState(() => loadAlertPrefs());
+  const [tipDismissed, setTipDismissed] = useState(() => loadTipDismissed());
+
+  const [busy, setBusy] = useState(false);
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [toast, setToast] = useState('');
+  const [tick, setTick] = useState(0);
+
+  const showToast = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 4000);
-  };
+    setTimeout(() => setToast(''), 3600);
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   const loadTripDetails = useCallback(async (tripId, refresh = false) => {
     if (!tripId) return;
@@ -27,8 +51,15 @@ export default function App() {
       api.getTrip(tripId, refresh),
       api.listAlerts(tripId),
     ]);
+    const nextAlerts = alertRes.alerts || [];
     setTripData(detail);
-    setAlerts(alertRes.alerts || []);
+    setAlerts(nextAlerts);
+    setOfflineMode(false);
+    saveAppCache({
+      activeTripId: tripId,
+      tripData: detail,
+      alerts: nextAlerts,
+    });
   }, []);
 
   useEffect(() => {
@@ -38,30 +69,56 @@ export default function App() {
           api.getTimetable(),
           api.listTrips(),
         ]);
-        setTimetable(tt);
         const list = tripsRes.trips || [];
+        setTimetable(tt);
         setTrips(list);
+        setOfflineMode(false);
+        saveAppCache({ timetable: tt, trips: list });
+
         if (list.length > 0) {
-          setActiveTripId(list[0].tripId);
-          await loadTripDetails(list[0].tripId, false);
+          const id = list[0].tripId;
+          setActiveTripId(id);
+          await loadTripDetails(id, false);
         }
-      } catch (err) {
-        setError(err.message || 'Could not reach Fog Mode backend on port 4000');
+      } catch {
+        const cached = loadAppCache();
+        if (cached) {
+          setTimetable(cached.timetable || null);
+          setTrips(cached.trips || []);
+          setActiveTripId(cached.activeTripId || '');
+          setTripData(cached.tripData || null);
+          setAlerts(cached.alerts || []);
+        }
+        setOfflineMode(true);
       }
     }
     init();
   }, [loadTripDetails]);
 
+  const handleUpdatePrefs = (nextPrefs) => {
+    setAlertPrefs(nextPrefs);
+    saveAlertPrefs(nextPrefs);
+  };
+
+  const handleDismissTip = () => {
+    setTipDismissed(true);
+    saveTipDismissed(true);
+  };
+
   const handleTripCreated = async (payload) => {
     setBusy(true);
-    setError('');
     try {
       const created = await api.createTrip(payload);
       const newTrip = created.trip;
-      setTrips((prev) => [newTrip, ...prev.filter((t) => t.tripId !== newTrip.tripId)]);
+      setTrips((prev) => {
+        const updated = [newTrip, ...prev.filter((t) => t.tripId !== newTrip.tripId)];
+        saveAppCache({ trips: updated });
+        return updated;
+      });
       setActiveTripId(newTrip.tripId);
       await loadTripDetails(newTrip.tripId, false);
-      showToast(`Monitoring ${newTrip.legs.leg1.train} → ${newTrip.legs.leg2.train} at ${newTrip.junction}`);
+      setMobileTab('trip');
+      showToast(`${newTrip.legs.leg1.train} → ${newTrip.legs.leg2.train} added`);
     } finally {
       setBusy(false);
     }
@@ -70,21 +127,34 @@ export default function App() {
   const handleSimulate = async (payload) => {
     if (!activeTripId) return;
     setBusy(true);
-    setError('');
     try {
       const res = await api.simulateTrip(activeTripId, payload);
       setTripData(res);
       const alertRes = await api.listAlerts(activeTripId);
-      setAlerts(alertRes.alerts || []);
+      const nextAlerts = alertRes.alerts || [];
+      setAlerts(nextAlerts);
+      setOfflineMode(false);
+      saveAppCache({ tripData: res, alerts: nextAlerts });
+
+      const snoozed =
+        alertPrefs.snoozeUntil && new Date(alertPrefs.snoozeUntil).getTime() > Date.now();
+
       if (res.stateChanged && res.alertCreated) {
-        showToast(
-          `State changed (${res.alertCreated.previousState} → ${res.alertCreated.state})! Mock SNS email sent.`
-        );
+        if (snoozed) {
+          showToast(`State → ${res.alertCreated.state} (snoozed 30m)`);
+        } else if (alertPrefs.alertOnlyMissed && res.alertCreated.state === 'TIGHT') {
+          showToast('State → TIGHT (muted by Only on MISSED)');
+        } else {
+          showToast(
+            `${res.alertCreated.previousState} → ${res.alertCreated.state} · alert sent`
+          );
+        }
       } else if (res.antiSpamSuppressed) {
-        showToast(`State stayed ${res.evaluation.state} — anti-spam suppressed duplicate alert.`);
+        showToast(`Unchanged (${res.evaluation.state}) · alert suppressed`);
       }
-    } catch (err) {
-      setError(err.message);
+    } catch {
+      setOfflineMode(true);
+      showToast('Offline cached view');
     } finally {
       setBusy(false);
     }
@@ -95,9 +165,10 @@ export default function App() {
     setBusy(true);
     try {
       await loadTripDetails(activeTripId, true);
-      showToast('Refreshed Open-Meteo fog telemetry & risk evaluation.');
-    } catch (err) {
-      setError(err.message);
+      showToast('Open-Meteo telemetry updated');
+    } catch {
+      setOfflineMode(true);
+      showToast('Offline cached view');
     } finally {
       setBusy(false);
     }
@@ -110,97 +181,212 @@ export default function App() {
       if (activeTripId) {
         await loadTripDetails(activeTripId, false);
       }
-      showToast(`Checker Lambda ran for ${summary.checkedCount} active trip(s).`);
-    } catch (err) {
-      setError(err.message);
+      showToast(`Checked ${summary.checkedCount} trip(s)`);
+    } catch {
+      setOfflineMode(true);
+      showToast('Offline cached view');
     } finally {
       setBusy(false);
     }
   };
 
+  const activeTrip = tripData?.trip;
+  const routeCode = activeTrip
+    ? `${activeTrip.legs.leg1.from} → ${activeTrip.junction} → ${activeTrip.legs.leg2.to}`
+    : 'NDLS → CNB → PRYJ';
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      {/* Top Navbar */}
-      <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400 ring-1 ring-cyan-500/40">
-              <CloudFog className="h-6 w-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">Fog Mode</h1>
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                  WeMakeDevs × AWS Winter Hacks
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Real-time rail connection risk & anti-spam fog alert engine
-              </p>
-            </div>
+    <div data-tick={tick} className="min-h-screen bg-[#F5F2EB] pb-24 text-[#141413] lg:pb-12">
+      {/* Minimal Top Bar (Single hairline bottom) */}
+      <header className="border-b border-[#D6D1C4]">
+        <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-3 px-6 py-4 lg:px-14">
+          <div className="flex items-baseline gap-3.5">
+            <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#141413] lg:text-[28px]">
+              Fog Mode
+            </h1>
+            <span className="font-mono-rail text-xs text-[#6B655C] lg:text-sm">
+              {routeCode}
+            </span>
           </div>
 
-          {/* Active Trip Switcher */}
-          {trips.length > 0 && (
-            <div className="flex items-center gap-2">
-              <TrainFront className="h-4 w-4 text-slate-400" />
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <SourceIndicator tripData={tripData} />
+
+            {trips.length > 0 && (
               <select
                 value={activeTripId}
+                aria-label="Active trip"
                 onChange={async (e) => {
                   const id = e.target.value;
                   setActiveTripId(id);
-                  await loadTripDetails(id, false);
+                  try {
+                    await loadTripDetails(id, false);
+                  } catch {
+                    setOfflineMode(true);
+                  }
                 }}
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                className="font-mono-rail min-h-[48px] max-w-[210px] border border-[#D6D1C4] bg-white px-3 text-xs font-medium text-[#141413] focus:border-[#141413] focus:outline-none sm:max-w-none"
               >
                 {trips.map((t) => (
                   <option key={t.tripId} value={t.tripId}>
-                    {t.legs.leg1.train} → {t.legs.leg2.train} @ {t.junction} ({t.lastState || 'NEW'})
+                    {t.legs.leg1.train} → {t.legs.leg2.train} ({t.junction})
                   </option>
                 ))}
               </select>
-            </div>
-          )}
+            )}
+
+            <button
+              type="button"
+              onClick={() => setNewTripOpen(true)}
+              className="inline-flex min-h-[48px] items-center px-2.5 text-sm font-semibold text-[#141413] underline decoration-[#D6D1C4] underline-offset-4 hover:decoration-[#141413]"
+            >
+              + New Trip
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSimOpen(true)}
+              className="hidden min-h-[48px] items-center bg-[#141413] px-6 text-sm font-semibold text-white transition hover:opacity-90 lg:inline-flex"
+            >
+              Simulate
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
-        {error && (
-          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-            {error}
+      {/* Quiet Offline Strip or First-Time Tip or Toast */}
+      <div className="mx-auto w-full max-w-[1440px] px-6 lg:px-14">
+        {offlineMode && (
+          <div className="flex items-center justify-between border-b border-[#D6D1C4] py-2 text-xs text-[#D97706]">
+            <span className="font-mono-rail font-semibold">
+              Offline cached view — showing last saved snapshot
+            </span>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="font-mono-rail min-h-[36px] px-2 font-semibold text-[#141413] underline"
+            >
+              Retry
+            </button>
           </div>
         )}
+
+        {!tipDismissed && (
+          <div className="flex items-center justify-between gap-3 border-b border-[#D6D1C4] py-2 text-xs text-[#6B655C]">
+            <span>
+              Tap <strong className="text-[#141413]">Simulate</strong> to drag delay
+              sliders or inject dense fog (120m).
+            </span>
+            <button
+              type="button"
+              onClick={handleDismissTip}
+              aria-label="Dismiss tip"
+              className="font-mono-rail px-2 py-1 text-xs text-[#6B655C] hover:text-[#141413]"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {toast && (
-          <div className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-xs font-medium text-cyan-200">
+          <div
+            role="status"
+            className="font-mono-rail border-b border-[#141413] py-2 text-xs font-semibold text-[#141413]"
+          >
             {toast}
           </div>
         )}
+      </div>
 
-        {/* Top: Status Dashboard */}
-        <StatusDashboard
-          tripData={tripData}
-          onRefresh={handleRefresh}
-          refreshing={busy}
-        />
+      {/* Main Content: Asymmetric 65 / 35 Split on Desktop, Single Column on Mobile */}
+      <main className="mx-auto w-full max-w-[1440px] px-6 lg:px-14">
+        <div className="lg:grid lg:grid-cols-[65fr_35fr]">
+          {/* LEFT COLUMN (65% — The Journey) */}
+          <div className="lg:border-r lg:border-[#D6D1C4] lg:pr-14">
+            <div className={mobileTab === 'trip' ? 'block' : 'hidden lg:block'}>
+              <StatusDashboard
+                tripData={tripData}
+                onRefresh={handleRefresh}
+                refreshing={busy}
+              />
+            </div>
 
-        {/* Middle / Bottom Grid */}
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-6 lg:col-span-7">
-            <DemoControlPanel
-              tripData={tripData}
-              onSimulate={handleSimulate}
-              onRunChecker={handleRunChecker}
-              busy={busy}
-            />
-            <TripForm timetable={timetable} onTripCreated={handleTripCreated} />
+            <div className={mobileTab === 'backups' ? 'block' : 'hidden lg:block'}>
+              <BackupsPanel tripData={tripData} />
+            </div>
           </div>
 
-          <div className="lg:col-span-5">
-            <AlertHistoryPanel tripData={tripData} alerts={alerts} />
+          {/* RIGHT COLUMN (35% — Alerts & Controls) */}
+          <div className="pt-8 lg:pt-12 lg:pl-14">
+            <div className={mobileTab === 'alerts' ? 'block' : 'hidden lg:block'}>
+              <AlertHistoryPanel
+                alerts={alerts}
+                alertPrefs={alertPrefs}
+                onUpdatePrefs={handleUpdatePrefs}
+              />
+            </div>
           </div>
         </div>
       </main>
+
+      {/* Sticky Mobile Bottom Bar (48px+ tap targets) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-[#D6D1C4] bg-[#F5F2EB] lg:hidden"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-4">
+          {[
+            { id: 'trip', label: 'Trip', icon: TrainFront },
+            { id: 'backups', label: 'Backups', icon: ArrowRightLeft },
+            { id: 'alerts', label: 'Alerts', icon: Bell },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = mobileTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMobileTab(item.id)}
+                className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+                  active ? 'text-[#141413]' : 'text-[#6B655C]'
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active ? 'stroke-[2.5]' : ''}`} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setSimOpen(true)}
+            className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+              simOpen ? 'text-[#141413]' : 'text-[#6B655C]'
+            }`}
+          >
+            <Sliders className="h-4 w-4" />
+            <span>Simulate</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Slide-Over Simulator Drawer / Mobile Bottom Sheet */}
+      <DemoControlPanel
+        open={simOpen}
+        onClose={() => setSimOpen(false)}
+        tripData={tripData}
+        onSimulate={handleSimulate}
+        onRunChecker={handleRunChecker}
+        busy={busy}
+      />
+
+      {/* Slide-Over New Trip Drawer / Mobile Bottom Sheet */}
+      <TripForm
+        open={newTripOpen}
+        onClose={() => setNewTripOpen(false)}
+        timetable={timetable}
+        onTripCreated={handleTripCreated}
+      />
     </div>
   );
 }

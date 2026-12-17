@@ -101,14 +101,12 @@ async function fetchOpenMeteoStation(stationCode, bypassCache = false) {
 
 /**
  * Look up live Open-Meteo fog conditions for junction + upcoming station.
- * Supports:
- * - sourceMode === 'RECORDED': overlays recorded winter dense fog scenario
- * - fogOverride === 'DENSE_FOG' | 'CLEAR' in SIMULATED mode so demo can toggle dense fog on demand
+ * Supports fogOverride === 'DENSE_FOG' | 'CLEAR' in SIMULATED mode only.
  */
 export async function lookupFogConditions({
   junction,
   upcomingStation,
-  sourceMode = 'SIMULATED',
+  sourceMode = 'LIVE',
   fogOverride = 'AUTO',
   bypassCache = false,
 }) {
@@ -121,22 +119,11 @@ export async function lookupFogConditions({
     stationsToCheck.map((st) => fetchOpenMeteoStation(st, bypassCache))
   );
 
-  // Clone primary junction reading for effective weather after any demo/recorded override
+  // Clone primary junction reading for effective weather after any demo simulation override
   let effectiveStations = liveStations.map((s) => ({ ...s }));
   let overrideApplied = null;
 
-  if (sourceMode === 'RECORDED') {
-    effectiveStations = effectiveStations.map((s, idx) => ({
-      ...s,
-      weatherCode: idx === 0 ? 45 : 48,
-      weatherLabel: idx === 0 ? 'Fog (Recorded Winter Replay)' : 'Depositing rime fog (Recorded Replay)',
-      visibilityMeters: idx === 0 ? 140 : 180,
-      temperatureC: 6.2,
-      denseFog: true,
-      source: 'RECORDED-FOG-SCENARIO',
-    }));
-    overrideApplied = 'RECORDED_WINTER_FOG';
-  } else if (sourceMode === 'SIMULATED' && fogOverride === 'DENSE_FOG') {
+  if (sourceMode === 'SIMULATED' && fogOverride === 'DENSE_FOG') {
     effectiveStations = effectiveStations.map((s, idx) => ({
       ...s,
       weatherCode: idx === 0 ? 45 : 48,

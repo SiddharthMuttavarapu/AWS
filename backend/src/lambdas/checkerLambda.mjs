@@ -7,7 +7,7 @@ import { findBackupTrains } from '../services/timetableService.mjs';
 import { publishSnsAlert } from '../services/notifier.mjs';
 
 export async function checkSingleTrip(trip, options = {}) {
-  const sourceMode = trip.sourceMode || 'SIMULATED';
+  const sourceMode = trip.sourceMode || 'LIVE';
   const bypassWeatherCache = Boolean(options.bypassWeatherCache);
 
   // 1. Fetch delays for Leg 1 (Train A) and Leg 2 (Train B) via Data Adapter
@@ -39,17 +39,14 @@ export async function checkSingleTrip(trip, options = {}) {
     fogInfo,
   });
 
-  // 3. Look up next 2 connecting trains if MISSED or TIGHT
-  let backupTrains = [];
-  if (evaluation.state === 'MISSED' || evaluation.state === 'TIGHT') {
-    backupTrains = await findBackupTrains({
-      junction: trip.junction,
-      destination: trip.legs.leg2.to,
-      excludeTrain: trip.legs.leg2.train,
-      earliestReadyMin: evaluation.effectiveArrMin + Number(trip.changeMin || 0),
-      limit: 2,
-    });
-  }
+  // 3. Look up next 2 connecting trains (shown on standby when SAFE, or as backups when TIGHT/MISSED)
+  const backupTrains = await findBackupTrains({
+    junction: trip.junction,
+    destination: trip.legs.leg2.to,
+    excludeTrain: trip.legs.leg2.train,
+    earliestReadyMin: evaluation.effectiveArrMin + Number(trip.changeMin || 0),
+    limit: 2,
+  });
 
   const now = new Date().toISOString();
   const previousState = trip.lastState ?? null;
@@ -72,7 +69,10 @@ export async function checkSingleTrip(trip, options = {}) {
       reason: evaluation.reason,
       confidence: evaluation.confidence,
       sourceTag: evaluation.sourceTag,
-      nextService: backupTrains,
+      nextService:
+        evaluation.state === 'MISSED' || evaluation.state === 'TIGHT'
+          ? backupTrains
+          : [],
       email: trip.email,
       ts: now,
     };

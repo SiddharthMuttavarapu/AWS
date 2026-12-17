@@ -1,141 +1,162 @@
-import { BellRing, ArrowRightLeft, Train } from 'lucide-react';
+function ToggleRow({ label, checked, onChange }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex min-h-[56px] w-full items-center justify-between gap-4 py-4 text-left transition hover:opacity-80 lg:py-5"
+    >
+      <span className="text-[15px] font-medium text-[#141413] lg:text-base">{label}</span>
+      <span
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition ${
+          checked
+            ? 'border-[#141413] bg-[#141413]'
+            : 'border-[#D6D1C4] bg-[#EBE6DC]'
+        }`}
+      >
+        <span
+          className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-5' : 'translate-x-1'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
 
-export default function AlertHistoryPanel({ tripData, alerts }) {
-  const state = tripData?.evaluation?.state;
-  const backupTrains = tripData?.backupTrains || [];
-  const showBackups = state === 'MISSED' || state === 'TIGHT';
+const STATE_TEXT_COLORS = {
+  SAFE: 'text-[#15803D]',
+  TIGHT: 'text-[#D97706]',
+  MISSED: 'text-[#DC2626]',
+};
+
+export default function AlertHistoryPanel({ alerts, alertPrefs, onUpdatePrefs }) {
+  const isSnoozed =
+    alertPrefs?.snoozeUntil && new Date(alertPrefs.snoozeUntil).getTime() > Date.now();
+
+  const handleToggleTight = (nextVal) => {
+    onUpdatePrefs({
+      ...alertPrefs,
+      alertOnTight: nextVal,
+      alertOnlyMissed: nextVal ? false : alertPrefs.alertOnlyMissed,
+    });
+  };
+
+  const handleToggleOnlyMissed = (nextVal) => {
+    onUpdatePrefs({
+      ...alertPrefs,
+      alertOnlyMissed: nextVal,
+      alertOnTight: nextVal ? false : true,
+    });
+  };
+
+  const handleSnooze = () => {
+    if (isSnoozed) {
+      onUpdatePrefs({ ...alertPrefs, snoozeUntil: null });
+    } else {
+      onUpdatePrefs({
+        ...alertPrefs,
+        snoozeUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      });
+    }
+  };
 
   return (
-    <div className="space-y-5">
-      {/* Next Available Connecting Trains (when TIGHT or MISSED) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ArrowRightLeft className="h-5 w-5 text-cyan-400" />
-            <h2 className="text-base font-semibold text-white">
-              Next Available Connecting Trains
-            </h2>
-          </div>
-          {showBackups ? (
-            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
-              Top {backupTrains.length} Backups
-            </span>
-          ) : (
-            <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-300">
-              Not needed (SAFE)
-            </span>
-          )}
+    <aside aria-label="Alerts and notification controls" className="space-y-10">
+      {/* 1. Alert Preferences */}
+      <div>
+        <div className="mb-3 flex items-baseline justify-between">
+          <h3 className="font-display text-2xl font-bold text-[#141413] lg:text-[26px]">
+            Alert Preferences
+          </h3>
+          <button
+            type="button"
+            onClick={handleSnooze}
+            className={`font-mono-rail inline-flex min-h-[48px] items-center text-xs font-semibold underline underline-offset-4 lg:text-sm ${
+              isSnoozed
+                ? 'text-[#D97706] decoration-[#D97706]'
+                : 'text-[#6B655C] decoration-[#D6D1C4] hover:text-[#141413]'
+            }`}
+          >
+            {isSnoozed
+              ? `Snoozed until ${new Date(alertPrefs.snoozeUntil).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}`
+              : 'Snooze 30m'}
+          </button>
         </div>
 
-        {showBackups && backupTrains.length > 0 ? (
-          <div className="space-y-2.5">
-            {backupTrains.map((b) => (
-              <div
-                key={b.train}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg bg-cyan-500/15 p-2 text-cyan-300">
-                    <Train className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-white">
-                      {b.train} — {b.trainName}
-                    </div>
-                    <div className="text-xs text-slate-400">
-                      Departs {b.from} at <strong className="text-slate-200">{b.departure}</strong> →{' '}
-                      {b.to} {b.arrivalAtDest ? `(Arr ${b.arrivalAtDest})` : ''}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-300">
-                    +{b.waitMin}m wait
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-slate-400">
-            Backup connecting trains from Timetable automatically appear here whenever your
-            connection drops to <strong>TIGHT</strong> or <strong>MISSED</strong>.
-          </p>
-        )}
+        <div className="divide-y divide-[#D6D1C4] border-t border-b border-[#D6D1C4]">
+          <ToggleRow
+            label="Alert on TIGHT"
+            checked={Boolean(alertPrefs?.alertOnTight)}
+            onChange={handleToggleTight}
+          />
+          <ToggleRow
+            label="Only on MISSED"
+            checked={Boolean(alertPrefs?.alertOnlyMissed)}
+            onChange={handleToggleOnlyMissed}
+          />
+          <ToggleRow
+            label="Include backup trains"
+            checked={Boolean(alertPrefs?.includeBackups)}
+            onChange={(val) => onUpdatePrefs({ ...alertPrefs, includeBackups: val })}
+          />
+        </div>
       </div>
 
-      {/* Alert History (Anti-Spam SNS Log) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BellRing className="h-5 w-5 text-rose-400" />
-            <h2 className="text-base font-semibold text-white">
-              Alert History (SNS Anti-Spam)
-            </h2>
-          </div>
-          <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300">
+      {/* 2. Chronological Alert Log (Clean text feed, NO stacked boxes) */}
+      <div>
+        <div className="mb-3 flex items-baseline justify-between">
+          <h3 className="font-display text-2xl font-bold text-[#141413] lg:text-[26px]">
+            Alert Log
+          </h3>
+          <span className="font-mono-rail text-xs text-[#6B655C] lg:text-sm">
             {alerts.length} sent
           </span>
         </div>
 
         {alerts.length === 0 ? (
-          <p className="text-xs text-slate-400">
-            No alerts triggered yet. Drag the Simulate Delay slider or enable Dense Fog to
-            trigger a state change (e.g. SAFE → TIGHT or MISSED). Repeated checks in the same
-            state are suppressed automatically.
+          <p className="border-t border-[#D6D1C4] py-5 text-sm text-[#6B655C] lg:text-base">
+            No alerts sent yet. Duplicate checks in the same state are suppressed.
           </p>
         ) : (
-          <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+          <ul className="divide-y divide-[#D6D1C4] border-t border-b border-[#D6D1C4]">
             {alerts.map((a) => {
-              const badgeColor =
-                a.state === 'MISSED'
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                  : a.state === 'TIGHT'
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
-
+              const colorCls = STATE_TEXT_COLORS[a.state] || 'text-[#141413]';
               return (
-                <div
-                  key={a.alertId}
-                  className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badgeColor}`}
-                      >
-                        {a.previousState} → {a.state}
-                      </span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
-                        Confidence: {a.confidence}
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-slate-500">
-                      {new Date(a.ts).toLocaleTimeString()}
+                <li key={a.alertId || a.ts} className="py-4 lg:py-5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className={`font-mono-rail text-xs font-bold lg:text-sm ${colorCls}`}>
+                      {a.previousState} → {a.state}
+                    </span>
+                    <span className="font-mono-rail text-xs text-[#6B655C]">
+                      {new Date(a.ts).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}{' '}
+                      · {a.confidence}
                     </span>
                   </div>
-
-                  <p className="mt-2 text-slate-200">{a.reason}</p>
-
+                  <p className="mt-1.5 text-[15px] leading-snug text-[#141413] lg:text-base">
+                    {a.reason}
+                  </p>
                   {a.nextService && a.nextService.length > 0 && (
-                    <div className="mt-2 rounded-lg border border-slate-800 bg-slate-900/80 p-2 text-[11px] text-slate-300">
-                      <span className="font-semibold text-cyan-300">Next Service: </span>
+                    <p className="font-mono-rail mt-1.5 text-xs text-[#6B655C] lg:text-sm">
+                      Backups:{' '}
                       {a.nextService
-                        .map((n) => `${n.train} ${n.trainName} (${n.departure})`)
-                        .join(' | ')}
-                    </div>
+                        .map((n) => `${n.train} (${n.departure})`)
+                        .join(', ')}
+                    </p>
                   )}
-
-                  <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-                    <span>SNS Email → {a.email}</span>
-                    <span>{a.sns?.provider || 'LOCAL_SNS_MOCK'}</span>
-                  </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </div>
-    </div>
+    </aside>
   );
 }

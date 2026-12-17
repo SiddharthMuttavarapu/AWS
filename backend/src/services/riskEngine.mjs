@@ -37,30 +37,27 @@ export function getEffectiveScheduleMinutes(trainAArrHHMM, trainBDepHHMM) {
 /**
  * Compute Data Confidence (High / Medium / Low) from:
  * - data age (minutes)
- * - source mode (SIMULATED, RECORDED, LIVE, LIVE fallback)
+ * - source mode (LIVE, SIMULATED) and railFeedStatus
  * - fog presence (dense fog increases arrival variance)
  */
 export function computeConfidence({
   ageMinutes,
   sourceMode,
-  fallbackFromLive,
+  railFeedStatus,
   fogPenaltyMin,
 }) {
   const reasons = [];
   let score = 3;
 
-  if (fallbackFromLive) {
+  if (sourceMode === 'LIVE' && railFeedStatus === 'offline') {
     score = 1;
-    reasons.push('Live rail API failed after 2 retries (fallback to recorded data)');
-  } else if (sourceMode === 'RECORDED') {
-    score = 2;
-    reasons.push('Using recorded historical winter fog replay');
+    reasons.push('Live rail delay API offline (showing scheduled 0m delays + live Open-Meteo weather)');
   } else if (sourceMode === 'LIVE') {
     score = 3;
-    reasons.push('Live telemetry & live Open-Meteo weather');
+    reasons.push('Live rail delay telemetry & live Open-Meteo weather');
   } else {
     score = 3;
-    reasons.push('Fresh simulated control scenario + live Open-Meteo weather');
+    reasons.push('Simulated delay scenario + Open-Meteo weather');
   }
 
   if (ageMinutes > 30) {
@@ -120,11 +117,23 @@ export function evaluateRisk({
   const oldestTs = Math.min(tsA, tsB);
   const ageMinutes = Math.max(0, (Date.now() - oldestTs) / 60000);
 
-  const fallbackFromLive = Boolean(delayAInfo.fallbackFromLive || delayBInfo.fallbackFromLive);
+  const railFeedStatus =
+    delayAInfo.railFeedStatus === 'offline' || delayBInfo.railFeedStatus === 'offline'
+      ? 'offline'
+      : delayAInfo.railFeedStatus || (trip.sourceMode === 'SIMULATED' ? 'simulated' : 'online');
+
+  const railFeedMessage =
+    delayAInfo.railFeedMessage ||
+    delayBInfo.railFeedMessage ||
+    (trip.sourceMode === 'SIMULATED'
+      ? 'Using simulated delay sliders'
+      : 'Live rail delay telemetry active');
+
+  const sourceMode = trip.sourceMode || 'LIVE';
   const confidence = computeConfidence({
     ageMinutes,
-    sourceMode: trip.sourceMode || 'SIMULATED',
-    fallbackFromLive,
+    sourceMode,
+    railFeedStatus,
     fogPenaltyMin: fogPenalty,
   });
 
@@ -149,8 +158,9 @@ export function evaluateRisk({
     effectiveArrMin,
     confidence: confidence.level,
     confidenceReasons: confidence.reasons,
-    fallbackFromLive,
-    sourceTag: fallbackFromLive ? 'RECORDED (LIVE FALLBACK)' : (trip.sourceMode || 'SIMULATED'),
+    railFeedStatus,
+    railFeedMessage,
+    sourceTag: sourceMode,
     reason: reasonParts.join(' | '),
     evaluatedAt: new Date().toISOString(),
   };

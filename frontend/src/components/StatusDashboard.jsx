@@ -1,247 +1,274 @@
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import TermTooltip from './TermTooltip.jsx';
 import {
-  ShieldCheck,
-  AlertTriangle,
-  XOctagon,
-  CloudFog,
-  Eye,
-  Thermometer,
-  Activity,
-  RefreshCw,
-} from 'lucide-react';
+  formatBufferDisplay,
+  formatRelativeMinutes,
+  getPlatformLabel,
+} from '../utils/cache.js';
 
-const STATE_STYLES = {
-  SAFE: {
-    badge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-    card: 'border-emerald-500/40 bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900',
-    icon: ShieldCheck,
-    label: 'SAFE CONNECTION',
-  },
-  TIGHT: {
-    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-    card: 'border-amber-500/40 bg-gradient-to-br from-amber-950/50 via-slate-900 to-slate-900',
-    icon: AlertTriangle,
-    label: 'TIGHT CONNECTION (<10m)',
-  },
-  MISSED: {
-    badge: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-    card: 'border-rose-500/40 bg-gradient-to-br from-rose-950/60 via-slate-900 to-slate-900',
-    icon: XOctagon,
-    label: 'CONNECTION MISSED',
-  },
+const STATE_ACCENTS = {
+  SAFE: { bg: '#15803D', text: '#15803D' },
+  TIGHT: { bg: '#D97706', text: '#D97706' },
+  MISSED: { bg: '#DC2626', text: '#DC2626' },
 };
 
-const CONFIDENCE_STYLES = {
-  High: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-  Medium: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-  Low: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-};
+function formatKmOrM(meters) {
+  if (typeof meters !== 'number') return '—';
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1)}km`;
+  return `${meters}m`;
+}
+
+function formatSourceLabel(sourceTag) {
+  if (!sourceTag || sourceTag === 'LIVE') return 'Live';
+  if (sourceTag === 'SIMULATED') return 'Simulated';
+  return sourceTag;
+}
+
+function formatSignedMin(val) {
+  const n = Number(val || 0);
+  if (n > 0) return `+${n}m`;
+  if (n < 0) return `${n}m`;
+  return '0m';
+}
 
 export default function StatusDashboard({ tripData, onRefresh, refreshing }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
   if (!tripData?.trip || !tripData?.evaluation) {
     return (
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-slate-400">
-        Select or create a trip to inspect live connection risk.
+      <div className="py-12 text-left">
+        <p className="font-display text-2xl font-bold text-[#141413]">
+          No journey selected
+        </p>
+        <p className="mt-1 text-sm text-[#6B655C]">
+          Use + New Trip in the top bar to monitor a connecting train.
+        </p>
       </div>
     );
   }
 
-  const { trip, evaluation, fogInfo, delayAInfo, delayBInfo } = tripData;
-  const style = STATE_STYLES[evaluation.state] || STATE_STYLES.SAFE;
-  const StateIcon = style.icon;
-  const confClass = CONFIDENCE_STYLES[evaluation.confidence] || CONFIDENCE_STYLES.Medium;
+  const { trip, evaluation, fogInfo, delayAInfo } = tripData;
+  const accent = STATE_ACCENTS[evaluation.state] || STATE_ACCENTS.SAFE;
+  const bufferFmt = formatBufferDisplay(evaluation.bufferMin);
 
-  const bufferDisplay =
-    evaluation.bufferMin > 0 ? `+${evaluation.bufferMin}` : `${evaluation.bufferMin}`;
+  const updatedLabel = formatRelativeMinutes(trip.lastChecked);
+  const confidenceLabel = `${evaluation.confidence} confidence`;
+  const sourceLabel = formatSourceLabel(evaluation.sourceTag);
+
+  const pfA = getPlatformLabel(trip.legs.leg1.train);
+  const pfB = getPlatformLabel(trip.legs.leg2.train);
+
+  const delayA = Number(evaluation.delayA || 0);
+  const fogPenalty = Number(evaluation.fogPenaltyMin || 0);
+  const totalShiftA = delayA + fogPenalty;
+
+  const delayB = Number(evaluation.delayB || 0);
+
+  const shiftAColor =
+    totalShiftA >= 30
+      ? 'text-[#DC2626]'
+      : totalShiftA > 0
+      ? 'text-[#D97706]'
+      : 'text-[#6B655C]';
+
+  const delayBColor =
+    delayB >= 30
+      ? 'text-[#DC2626]'
+      : delayB > 0
+      ? 'text-[#D97706]'
+      : 'text-[#6B655C]';
+
+  // Explicit inline breakdown for Train A arrival math
+  const leg1BreakdownParts = [`sched ${evaluation.scheduledArr}`];
+  if (delayA !== 0) leg1BreakdownParts.push(`${formatSignedMin(delayA)} delay`);
+  if (fogPenalty > 0) leg1BreakdownParts.push(`+${fogPenalty}m fog`);
+  if (delayA === 0 && fogPenalty === 0) leg1BreakdownParts.push('on time');
+
+  const fogStations = fogInfo?.stations || [];
+  const fogSummary = fogStations
+    .map((s) => `${s.station} ${formatKmOrM(s.visibilityMeters)}`)
+    .join(' · ');
+  const fogSourceText =
+    fogInfo?.overrideApplied === 'SIMULATED_DENSE_FOG'
+      ? 'Dense fog simulated (+20m)'
+      : fogInfo?.anyDenseFog
+      ? 'Open-Meteo dense fog (+20m)'
+      : 'Open-Meteo live';
 
   return (
-    <div className={`rounded-2xl border p-5 shadow-xl ${style.card}`}>
-      {/* Header Row: State + Tags */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className={`rounded-2xl border p-3 ${style.badge}`}>
-            <StateIcon className="h-8 w-8" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`rounded-full border px-3 py-0.5 text-xs font-bold tracking-wide ${style.badge}`}
-              >
-                {evaluation.state}
-              </span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${confClass}`}
-              >
-                Confidence: {evaluation.confidence}
-              </span>
-              <span className="rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
-                Source: {evaluation.sourceTag}
-              </span>
-            </div>
-            <h2 className="mt-1.5 text-lg font-bold text-white">
-              {trip.legs.leg1.train} ({trip.legs.leg1.from} → {trip.junction}) ➔{' '}
-              {trip.legs.leg2.train} ({trip.junction} → {trip.legs.leg2.to})
+    <section aria-label="Journey connection status">
+      {/* 1. Hero Strip (Open canvas, generous padding, ONE status badge) */}
+      <div className="flex flex-col gap-6 py-8 sm:flex-row sm:items-end sm:justify-between lg:py-12">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3.5">
+            <span
+              className="font-mono-rail inline-flex items-center px-3 py-1 text-xs font-bold tracking-wider text-white lg:text-sm"
+              style={{ backgroundColor: accent.bg }}
+            >
+              {evaluation.state}
+            </span>
+            <h2 className="font-mono-rail text-xl font-bold tracking-tight text-[#141413] lg:text-2xl">
+              {trip.legs.leg1.train} → {trip.legs.leg2.train}
             </h2>
-            <p className="text-xs text-slate-400">
-              {trip.legs.leg1.trainName} → {trip.legs.leg2.trainName} • Last checked{' '}
-              {new Date(trip.lastChecked).toLocaleTimeString()}
-            </p>
+            <span className="font-mono-rail text-sm text-[#6B655C] lg:text-base">
+              {trip.legs.leg1.from} → {trip.junction} → {trip.legs.leg2.to}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#6B655C] lg:text-sm">
+            <span className="font-mono-rail">
+              {updatedLabel} · {confidenceLabel} · {sourceLabel}
+            </span>
+            <TermTooltip term="Buffer" />
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={refreshing}
+              aria-label="Refresh telemetry"
+              className="font-mono-rail inline-flex min-h-[36px] items-center gap-1.5 px-1.5 text-xs text-[#141413] underline decoration-[#D6D1C4] underline-offset-4 hover:decoration-[#141413] disabled:opacity-40 lg:text-sm"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl border border-slate-700/80 bg-slate-950/70 px-4 py-2 text-right">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
-              Buffer Left
+        {/* Giant Editorial Buffer Countdown */}
+        <div className="sm:text-right">
+          <div
+            className="font-display font-extrabold leading-none tracking-[-0.04em]"
+            style={{
+              fontSize: 'clamp(4.5rem, 9vw, 7.5rem)',
+              color: accent.text,
+            }}
+          >
+            {bufferFmt.main}
+            {bufferFmt.unit && (
+              <span className="font-sans ml-2 text-2xl font-semibold tracking-normal text-[#6B655C] lg:text-3xl">
+                {bufferFmt.unit}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Clean Horizontal Transfer Timeline (Hairline-separated, NO boxes) */}
+      <div className="border-t border-b border-[#D6D1C4] py-7 lg:py-10">
+        <div className="grid gap-6 sm:grid-cols-[1fr_auto_1fr] sm:items-center lg:gap-8">
+          {/* Train A Arrival */}
+          <div>
+            <div className="font-mono-rail text-xs uppercase tracking-wider text-[#6B655C]">
+              Arriving {trip.junction} · {pfA}
             </div>
-            <div
-              className={`text-2xl font-extrabold ${
-                evaluation.bufferMin < 0
-                  ? 'text-rose-400'
-                  : evaluation.bufferMin < 10
-                  ? 'text-amber-300'
-                  : 'text-emerald-400'
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-3">
+              <span className="font-mono-rail text-4xl font-bold tracking-tight text-[#141413] lg:text-5xl">
+                {evaluation.effectiveArr}
+              </span>
+              <span className={`font-mono-rail text-sm font-bold lg:text-base ${shiftAColor}`}>
+                {totalShiftA !== 0
+                  ? `${formatSignedMin(totalShiftA)} total`
+                  : 'on time'}
+              </span>
+            </div>
+            <div className="mt-1.5 text-base font-medium text-[#141413] lg:text-lg">
+              {trip.legs.leg1.trainName}
+            </div>
+            <div className="font-mono-rail mt-0.5 text-xs text-[#6B655C] lg:text-sm">
+              {leg1BreakdownParts.join(' · ')}
+            </div>
+          </div>
+
+          {/* Platform Transfer Divider */}
+          <div className="border-l border-[#D6D1C4] pl-4 sm:border-l-0 sm:px-6 sm:py-2 sm:text-center">
+            <div className="font-mono-rail text-sm font-semibold text-[#141413] lg:text-base">
+              {evaluation.changeMin}m walk at {trip.junction}
+            </div>
+            <div className="text-xs text-[#6B655C] lg:text-sm">
+              {trip.heavyLuggage ? 'Heavy luggage / elders (+10m)' : 'Platform transfer'}
+            </div>
+          </div>
+
+          {/* Train B Departure */}
+          <div className="sm:text-right">
+            <div className="font-mono-rail text-xs uppercase tracking-wider text-[#6B655C]">
+              Departing {trip.junction} · {pfB}
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-3 sm:justify-end">
+              <span className="font-mono-rail text-4xl font-bold tracking-tight text-[#141413] lg:text-5xl">
+                {evaluation.effectiveDep}
+              </span>
+              <span className={`font-mono-rail text-sm font-bold lg:text-base ${delayBColor}`}>
+                {delayB !== 0 ? `${formatSignedMin(delayB)} delay` : 'on time'}
+              </span>
+            </div>
+            <div className="mt-1.5 text-base font-medium text-[#141413] lg:text-lg">
+              {trip.legs.leg2.trainName}
+            </div>
+            <div className="font-mono-rail mt-0.5 text-xs text-[#6B655C] lg:text-sm">
+              sched {evaluation.scheduledDep}
+              {delayB !== 0 ? ` · ${formatSignedMin(delayB)} delay` : ' · on time'}
+            </div>
+          </div>
+        </div>
+
+        {/* Single Inline Fog Line + Collapsed Details Disclosure */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#D6D1C4]/70 pt-4 lg:mt-8 lg:pt-5">
+          <div className="flex flex-wrap items-center gap-2 text-xs lg:text-sm">
+            <span
+              className={`font-mono-rail ${
+                fogInfo?.anyDenseFog ? 'font-bold text-[#DC2626]' : 'text-[#6B655C]'
               }`}
             >
-              {bufferDisplay} min
-            </div>
+              {fogSummary} · {fogSourceText}
+            </span>
+            <TermTooltip term="WMO 45/48" />
           </div>
 
           <button
             type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            title="Re-fetch Open-Meteo & run checker"
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-slate-300 transition hover:border-cyan-500 hover:text-cyan-300 disabled:opacity-50"
+            onClick={() => setDetailsOpen((v) => !v)}
+            className="font-mono-rail inline-flex min-h-[48px] items-center gap-1 text-xs font-medium text-[#6B655C] hover:text-[#141413] lg:text-sm"
           >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Details</span>
+            {detailsOpen ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
           </button>
         </div>
-      </div>
 
-      {/* Buffer Formula Breakdown */}
-      <div className="mt-4 grid gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 text-xs sm:grid-cols-4">
-        <div>
-          <span className="text-slate-400">Train A Arrival</span>
-          <div className="mt-0.5 font-semibold text-white">
-            {evaluation.scheduledArr}{' '}
-            <span className="text-amber-300">(+{evaluation.delayA}m)</span>
-            {evaluation.fogPenaltyMin > 0 && (
-              <span className="text-cyan-300"> (+{evaluation.fogPenaltyMin}m fog)</span>
-            )}
-          </div>
-          <div className="text-[11px] text-slate-400">
-            Effective: {evaluation.effectiveArr}
-          </div>
-        </div>
-
-        <div>
-          <span className="text-slate-400">Train B Departure</span>
-          <div className="mt-0.5 font-semibold text-white">
-            {evaluation.scheduledDep}{' '}
-            <span className="text-amber-300">(+{evaluation.delayB}m)</span>
-          </div>
-          <div className="text-[11px] text-slate-400">
-            Effective: {evaluation.effectiveDep}
-          </div>
-        </div>
-
-        <div>
-          <span className="text-slate-400">Platform Transfer</span>
-          <div className="mt-0.5 font-semibold text-white">
-            {evaluation.changeMin} mins
-          </div>
-          <div className="text-[11px] text-slate-400">
-            {trip.heavyLuggage ? 'Includes +10m heavy luggage/elders' : 'Standard transfer'}
-          </div>
-        </div>
-
-        <div>
-          <span className="text-slate-400">Confidence Drivers</span>
-          <ul className="mt-0.5 space-y-0.5 text-[11px] text-slate-300">
-            {(evaluation.confidenceReasons || []).map((r, i) => (
-              <li key={i}>• {r}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
-
-      {/* Live Retry / Fallback Notice if LIVE mode fell back */}
-      {evaluation.fallbackFromLive && (
-        <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-          <div className="font-semibold">
-            LIVE Rail API failed after 2 retries — fell back to RECORDED fog scenario (Confidence: Low)
-          </div>
-          {delayAInfo?.retryLog?.length > 0 && (
-            <div className="mt-1 text-[11px] text-rose-300/80">
-              {delayAInfo.retryLog.join(' → ')}
+        {detailsOpen && (
+          <div className="mt-2 space-y-2 border-t border-[#D6D1C4]/70 pt-3 text-xs text-[#6B655C]">
+            <p className="font-mono-rail text-[#141413]">{evaluation.reason}</p>
+            <div>
+              <span className="font-semibold text-[#141413]">Confidence factors: </span>
+              {(evaluation.confidenceReasons || []).join(' · ')}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Open-Meteo Fog Telemetry Cards */}
-      <div className="mt-4">
-        <div className="mb-2 flex items-center justify-between text-xs font-medium text-slate-300">
-          <span className="flex items-center gap-1.5">
-            <CloudFog className="h-4 w-4 text-cyan-400" />
-            Fog & Visibility Telemetry (Open-Meteo API)
-          </span>
-          {fogInfo?.anyDenseFog ? (
-            <span className="rounded-full bg-cyan-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-300">
-              DENSE FOG DETECTED (+20m Risk Penalty Active)
-            </span>
-          ) : (
-            <span className="text-[11px] text-slate-400">
-              No dense fog (&lt;200m or WMO 45/48)
-            </span>
-          )}
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          {(fogInfo?.stations || []).map((st) => (
-            <div
-              key={st.station}
-              className={`rounded-xl border p-3 ${
-                st.denseFog
-                  ? 'border-cyan-500/50 bg-cyan-950/30'
-                  : 'border-slate-800 bg-slate-950/50'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="text-sm font-semibold text-white">
-                  {st.station} — {st.stationName}
-                </div>
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
-                  {st.source}
-                </span>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-300">
-                <span className="flex items-center gap-1">
-                  <Activity className="h-3.5 w-3.5 text-cyan-400" />
-                  Code {st.weatherCode} ({st.weatherLabel})
-                </span>
-                <span className="flex items-center gap-1">
-                  <Eye className="h-3.5 w-3.5 text-cyan-400" />
-                  Visibility: <strong>{st.visibilityMeters}m</strong>
-                </span>
-                {st.temperatureC !== null && (
-                  <span className="flex items-center gap-1">
-                    <Thermometer className="h-3.5 w-3.5 text-cyan-400" />
-                    {st.temperatureC}°C
-                  </span>
-                )}
-              </div>
+            <div>
+              <span className="font-semibold text-[#141413]">Weather telemetry: </span>
+              {fogStations
+                .map(
+                  (s) =>
+                    `${s.station} WMO ${s.weatherCode} (${s.weatherLabel}, ${s.visibilityMeters}m${
+                      s.temperatureC !== null ? `, ${s.temperatureC}°C` : ''
+                    })`
+                )
+                .join(' · ')}
             </div>
-          ))}
-        </div>
+            <div>
+              <span className="font-semibold text-[#141413]">Adapter: </span>
+              {delayAInfo?.note}
+              {delayAInfo?.retryLog?.length > 0 && (
+                <span className="font-mono-rail ml-2 text-[#DC2626]">
+                  [{delayAInfo.retryLog.join(' -> ')}]
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-
-      {/* Note from Delay Adapter */}
-      {(delayAInfo?.note || delayBInfo?.note) && (
-        <div className="mt-3 text-[11px] text-slate-400">
-          Adapter note: {delayAInfo?.note}
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
