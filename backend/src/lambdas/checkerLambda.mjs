@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db } from '../db/localStore.mjs';
+import { db } from '../db/store.mjs';
 import { fetchTrainDelay } from '../services/dataAdapter.mjs';
 import { lookupFogConditions } from '../services/fogLookup.mjs';
 import { evaluateRisk } from '../services/riskEngine.mjs';
@@ -42,7 +42,7 @@ export async function checkSingleTrip(trip, options = {}) {
   // 3. Look up next 2 connecting trains if MISSED or TIGHT
   let backupTrains = [];
   if (evaluation.state === 'MISSED' || evaluation.state === 'TIGHT') {
-    backupTrains = findBackupTrains({
+    backupTrains = await findBackupTrains({
       junction: trip.junction,
       destination: trip.legs.leg2.to,
       excludeTrain: trip.legs.leg2.train,
@@ -79,7 +79,7 @@ export async function checkSingleTrip(trip, options = {}) {
 
     snsResult = await publishSnsAlert({ trip, alert: alertCreated });
     alertCreated.sns = snsResult;
-    db.putAlert(alertCreated);
+    await db.putAlert(alertCreated);
   }
 
   // 5. Persist updated trip snapshot
@@ -95,7 +95,7 @@ export async function checkSingleTrip(trip, options = {}) {
       backupTrains,
     },
   };
-  db.putTrip(updatedTrip);
+  await db.putTrip(updatedTrip);
 
   return {
     trip: updatedTrip,
@@ -114,7 +114,7 @@ export async function checkSingleTrip(trip, options = {}) {
  * AWS EventBridge Scheduler Lambda entrypoint (runs every 5 mins in production).
  */
 export async function handler(event = {}) {
-  const trips = db.listTrips().filter((t) => t.active !== false);
+  const trips = (await db.listTrips()).filter((t) => t.active !== false);
   const results = [];
 
   for (const trip of trips) {

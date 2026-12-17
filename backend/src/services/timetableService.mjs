@@ -1,4 +1,4 @@
-import { db } from '../db/localStore.mjs';
+import { db } from '../db/store.mjs';
 import { parseTimeToMinutes } from './riskEngine.mjs';
 
 /**
@@ -6,7 +6,7 @@ import { parseTimeToMinutes } from './riskEngine.mjs';
  * after Train A's effective arrival + platform change time, going toward `destination`
  * (or any onward train from `junction` if destination isn't matched directly).
  */
-export function findBackupTrains({
+export async function findBackupTrains({
   junction,
   destination,
   excludeTrain,
@@ -15,7 +15,7 @@ export function findBackupTrains({
 }) {
   const jCode = String(junction || '').toUpperCase();
   const dCode = String(destination || '').toUpperCase();
-  const allRows = db.listTimetable();
+  const allRows = await db.listTimetable();
 
   // Group by train
   const byTrain = new Map();
@@ -75,8 +75,8 @@ export function findBackupTrains({
   return candidates.slice(0, limit);
 }
 
-export function getRoutesSummary() {
-  const rows = db.listTimetable();
+export async function getRoutesSummary() {
+  const rows = await db.listTimetable();
   const trainsMap = new Map();
   for (const r of rows) {
     if (!trainsMap.has(r.train)) {

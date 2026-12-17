@@ -7,7 +7,13 @@
   "scripts": {
     "start": "node src/local-server.mjs",
     "dev": "node --watch src/local-server.mjs",
-    "seed": "node src/seed.mjs",
+    "seed:aws": "node src/seed-dynamodb.mjs",
+    "test:e2e": "node test-e2e.mjs",
     "check": "node src/run-checker-once.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1192.0",
+    "@aws-sdk/client-sns": "^3.1192.0",
+    "@aws-sdk/lib-dynamodb": "^3.1192.0"
   }
 }

@@ -1,0 +1,297 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Fog Mode - Winter Rail Connection Risk & Anti-Spam Alert Engine
+  (DynamoDB + API Gateway REST API + Lambda + EventBridge Scheduler + SNS)
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Email address to subscribe to the Fog Mode SNS Alerts topic
+  StageName:
+    Type: String
+    Default: prod
+    Description: API Gateway REST API deployment stage
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    CodeUri: backend/
+    MemorySize: 256
+    Timeout: 30
+    Environment:
+      Variables:
+        STORAGE_MODE: aws
+        TRIPS_TABLE: !Ref TripsTable
+        TIMETABLE_TABLE: !Ref TimetableTable
+        DELAYS_TABLE: !Ref DelaysTable
+        ALERTS_TABLE: !Ref AlertsTable
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # DynamoDB Tables (On-Demand Billing)
+  # ---------------------------------------------------------------------------
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Trips'
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: tripId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: tripId
+          KeyType: HASH
+
+  TimetableTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Timetable'
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: train
+          AttributeType: S
+        - AttributeName: station
+          AttributeType: S
+      KeySchema:
+        - AttributeName: train
+          KeyType: HASH
+        - AttributeName: station
+          KeyType: RANGE
+
+  DelaysTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Delays'
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: train
+          AttributeType: S
+        - AttributeName: station
+          AttributeType: S
+      KeySchema:
+        - AttributeName: train
+          KeyType: HASH
+        - AttributeName: station
+          KeyType: RANGE
+
+  AlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Alerts'
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: tripId
+          AttributeType: S
+        - AttributeName: ts
+          AttributeType: S
+      KeySchema:
+        - AttributeName: tripId
+          KeyType: HASH
+        - AttributeName: ts
+          KeyType: RANGE
+
+  # ---------------------------------------------------------------------------
+  # Amazon SNS Topic & Email Subscription
+  # ---------------------------------------------------------------------------
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-Alerts'
+      DisplayName: Fog Mode Connection Alerts
+
+  AlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # ---------------------------------------------------------------------------
+  # Amazon API Gateway (REST API with CORS)
+  # ---------------------------------------------------------------------------
+  FogModeApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub '${AWS::StackName}-Api'
+      StageName: !Ref StageName
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'*'"
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: "'*'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: "'*'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization'"
+              Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+
+  # ---------------------------------------------------------------------------
+  # API Lambda Function
+  # ---------------------------------------------------------------------------
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-ApiFunction'
+      Handler: src/lambdas/apiLambda.handler
+      Description: Handles REST API routes for trips, delay simulation, timetable, and alerts
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TimetableTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DelaysTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AlertsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+      Events:
+        GetHealth:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /health
+            Method: get
+        GetTimetable:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /timetable
+            Method: get
+        GetTrips:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips
+            Method: get
+        CreateTrip:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips
+            Method: post
+        GetTrip:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips/{id}
+            Method: get
+        SimulateTrip:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /trips/{id}/simulate
+            Method: post
+        GetAlerts:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /alerts
+            Method: get
+        RunCheckerManual:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FogModeApi
+            Path: /checker/run
+            Method: post
+
+  # ---------------------------------------------------------------------------
+  # Checker Lambda + EventBridge Scheduler (Every 5 Minutes)
+  # ---------------------------------------------------------------------------
+  CheckerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-CheckerFunction'
+      Handler: src/lambdas/checkerLambda.handler
+      Description: Evaluates active trips every 5 minutes, checks Open-Meteo fog, and publishes SNS alerts
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TimetableTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DelaysTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref AlertsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+
+  CheckerSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: InvokeCheckerLambda
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt CheckerFunction.Arn
+
+  CheckerSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub '${AWS::StackName}-Every5Min'
+      Description: Triggers Fog Mode Checker Lambda every 5 minutes
+      ScheduleExpression: rate(5 minutes)
+      State: ENABLED
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      Target:
+        Arn: !GetAtt CheckerFunction.Arn
+        RoleArn: !GetAtt CheckerSchedulerRole.Arn
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 300
+          MaximumRetryAttempts: 2
+
+Outputs:
+  ApiBaseUrl:
+    Description: Live API Gateway REST API base URL
+    Value: !Sub 'https://${FogModeApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}'
+  AmplifyEnvVarName:
+    Description: Environment variable name to configure in AWS Amplify for the frontend
+    Value: VITE_API_BASE
+  TripsTableName:
+    Description: DynamoDB Trips table name
+    Value: !Ref TripsTable
+  TimetableTableName:
+    Description: DynamoDB Timetable table name
+    Value: !Ref TimetableTable
+  DelaysTableName:
+    Description: DynamoDB Delays table name
+    Value: !Ref DelaysTable
+  AlertsTableName:
+    Description: DynamoDB Alerts table name
+    Value: !Ref AlertsTable
+  AlertsTopicArn:
+    Description: Amazon SNS Topic ARN for Fog Mode alerts
+    Value: !Ref AlertsTopic
+  CheckerScheduleName:
+    Description: EventBridge Scheduler schedule name
+    Value: !Ref CheckerSchedule

@@ -1,4 +1,4 @@
-import { db } from '../db/localStore.mjs';
+import { db } from '../db/store.mjs';
 
 // Saved North Indian winter fog delay scenario (Dec/Jan dense fog replay)
 const RECORDED_FOG_SCENARIO = {
@@ -92,11 +92,11 @@ function getRecordedDelay(train, station) {
 export async function fetchTrainDelay({ train, station, sourceMode = 'SIMULATED' }) {
   const st = String(station).toUpperCase();
   const tr = String(train);
-  const existingGood = db.getDelay(tr, st, sourceMode) || db.getDelay(tr, st);
+  const existingGood = (await db.getDelay(tr, st, sourceMode)) || (await db.getDelay(tr, st));
   const lastGood = existingGood ? existingGood.delay : 0;
 
   if (sourceMode === 'SIMULATED') {
-    const simRecord = db.getDelay(tr, st, 'SIMULATED');
+    const simRecord = await db.getDelay(tr, st, 'SIMULATED');
     const raw = simRecord ? simRecord.delay : 0;
     const checked = validateDelay(raw, lastGood);
     const ts = simRecord?.ts || new Date().toISOString();
@@ -119,7 +119,7 @@ export async function fetchTrainDelay({ train, station, sourceMode = 'SIMULATED'
   if (sourceMode === 'RECORDED') {
     const rec = getRecordedDelay(tr, st);
     const checked = validateDelay(rec.delay, lastGood);
-    db.putDelay({
+    await db.putDelay({
       train: tr,
       station: st,
       delay: checked.delay,
@@ -148,7 +148,7 @@ export async function fetchTrainDelay({ train, station, sourceMode = 'SIMULATED'
     try {
       const live = await fetchLiveRailDelayOnce(tr, st);
       const checked = validateDelay(live.delay, lastGood);
-      db.putDelay({
+      await db.putDelay({
         train: tr,
         station: st,
         delay: checked.delay,
@@ -180,7 +180,7 @@ export async function fetchTrainDelay({ train, station, sourceMode = 'SIMULATED'
   // Fallback to RECORDED + flag low confidence
   const fallback = getRecordedDelay(tr, st);
   const checked = validateDelay(fallback.delay, lastGood);
-  db.putDelay({
+  await db.putDelay({
     train: tr,
     station: st,
     delay: checked.delay,

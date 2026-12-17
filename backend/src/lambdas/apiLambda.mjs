@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db } from '../db/localStore.mjs';
+import { db } from '../db/store.mjs';
 import { STATIONS } from '../config/stations.mjs';
 import { validateDelay } from '../services/dataAdapter.mjs';
 import { getRoutesSummary } from '../services/timetableService.mjs';
@@ -30,10 +30,10 @@ function parseBody(raw) {
   }
 }
 
-function resolveTrainLeg(inputLeg, fallbackStation, isLeg1) {
+async function resolveTrainLeg(inputLeg, fallbackStation, isLeg1) {
   const train = String(inputLeg?.train || '').trim();
-  const stopAtJunction = db.findTimetableStop(train, fallbackStation);
-  const allStops = db.findTrainStops(train);
+  const stopAtJunction = await db.findTimetableStop(train, fallbackStation);
+  const allStops = await db.findTrainStops(train);
 
   const schedTime = isLeg1
     ? inputLeg?.schedArr || stopAtJunction?.arrival || stopAtJunction?.sched || ''
@@ -65,11 +65,14 @@ function resolveTrainLeg(inputLeg, fallbackStation, isLeg1) {
 
 export async function handler(event) {
   const method = (event.httpMethod || event.requestContext?.http?.method || 'GET').toUpperCase();
-  const path = event.path || event.rawPath || '/';
+  const rawPath = event.path || event.rawPath || '/';
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
 
   if (method === 'OPTIONS') {
     return { statusCode: 204, headers: CORS_HEADERS, body: '' };
   }
+
+  try {
 
   // GET /health
   if (method === 'GET' && path === '/health') {
@@ -80,13 +83,13 @@ export async function handler(event) {
   if (method === 'GET' && path === '/timetable') {
     return jsonResponse(200, {
       stations: Object.values(STATIONS),
-      trains: getRoutesSummary(),
+      trains: await getRoutesSummary(),
     });
   }
 
   // GET /trips - list all trips
   if (method === 'GET' && path === '/trips') {
-    const trips = db.listTrips();
+    const trips = await db.listTrips();
     return jsonResponse(200, { trips });
   }
 
@@ -117,8 +120,8 @@ export async function handler(event) {
       return jsonResponse(400, { error: 'Platform change time must be between 0 and 180 minutes' });
     }
 
-    const leg1 = resolveTrainLeg(leg1Input, junction, true);
-    const leg2 = resolveTrainLeg(leg2Input, junction, false);
+    const leg1 = await resolveTrainLeg(leg1Input, junction, true);
+    const leg2 = await resolveTrainLeg(leg2Input, junction, false);
 
     if (!leg1.schedArr || !leg2.schedDep) {
       return jsonResponse(400, {
@@ -150,10 +153,10 @@ export async function handler(event) {
       active: true,
     };
 
-    db.putTrip(trip);
+    await db.putTrip(trip);
     // Reset simulated delays to 0 for this fresh trip if not yet present
-    if (!db.getDelay(leg1.train, junction, 'SIMULATED')) {
-      db.putDelay({
+    if (!(await db.getDelay(leg1.train, junction, 'SIMULATED'))) {
+      await db.putDelay({
         train: leg1.train,
         station: junction,
         delay: 0,
@@ -162,8 +165,8 @@ export async function handler(event) {
         note: 'Initial simulated baseline',
       });
     }
-    if (!db.getDelay(leg2.train, junction, 'SIMULATED')) {
-      db.putDelay({
+    if (!(await db.getDelay(leg2.train, junction, 'SIMULATED'))) {
+      await db.putDelay({
         train: leg2.train,
         station: junction,
         delay: 0,
@@ -187,7 +190,7 @@ export async function handler(event) {
   const simMatch = path.match(/^\/trips\/([^/]+)\/simulate$/);
   if (method === 'POST' && simMatch) {
     const tripId = decodeURIComponent(simMatch[1]);
-    const trip = db.getTrip(tripId);
+    const trip = await db.getTrip(tripId);
     if (!trip) {
       return jsonResponse(404, { error: `Trip ${tripId} not found` });
     }
@@ -209,10 +212,10 @@ export async function handler(event) {
 
     // Validate and store Train A simulated delay override (-10..1000 mins)
     if (body.delayA !== undefined) {
-      const prevA = db.getDelay(trip.legs.leg1.train, trip.junction, 'SIMULATED')?.delay ?? 0;
+      const prevA = (await db.getDelay(trip.legs.leg1.train, trip.junction, 'SIMULATED'))?.delay ?? 0;
       const checkedA = validateDelay(body.delayA, prevA);
       if (!checkedA.valid) warnings.push(`Train A: ${checkedA.reason}`);
-      db.putDelay({
+      await db.putDelay({
         train: trip.legs.leg1.train,
         station: trip.junction,
         delay: checkedA.delay,
@@ -226,10 +229,10 @@ export async function handler(event) {
 
     // Validate and store Train B simulated delay override (-10..1000 mins)
     if (body.delayB !== undefined) {
-      const prevB = db.getDelay(trip.legs.leg2.train, trip.junction, 'SIMULATED')?.delay ?? 0;
+      const prevB = (await db.getDelay(trip.legs.leg2.train, trip.junction, 'SIMULATED'))?.delay ?? 0;
       const checkedB = validateDelay(body.delayB, prevB);
       if (!checkedB.valid) warnings.push(`Train B: ${checkedB.reason}`);
-      db.putDelay({
+      await db.putDelay({
         train: trip.legs.leg2.train,
         station: trip.junction,
         delay: checkedB.delay,
@@ -241,7 +244,7 @@ export async function handler(event) {
       });
     }
 
-    db.putTrip(trip);
+    await db.putTrip(trip);
     const checkResult = await checkSingleTrip(trip, {
       bypassWeatherCache: Boolean(body.refreshWeather),
     });
@@ -264,7 +267,7 @@ export async function handler(event) {
   const tripMatch = path.match(/^\/trips\/([^/]+)$/);
   if (method === 'GET' && tripMatch) {
     const tripId = decodeURIComponent(tripMatch[1]);
-    const trip = db.getTrip(tripId);
+    const trip = await db.getTrip(tripId);
     if (!trip) {
       return jsonResponse(404, { error: `Trip ${tripId} not found` });
     }
@@ -295,7 +298,7 @@ export async function handler(event) {
   // GET /alerts - list sent alerts
   if (method === 'GET' && path === '/alerts') {
     const tripId = event.queryStringParameters?.tripId || null;
-    const alerts = db.listAlerts(tripId);
+    const alerts = await db.listAlerts(tripId);
     return jsonResponse(200, { alerts });
   }
 
@@ -306,4 +309,8 @@ export async function handler(event) {
   }
 
   return jsonResponse(404, { error: `Route not found: ${method} ${path}` });
+  } catch (err) {
+    console.error('[apiLambda] Unhandled error:', err);
+    return jsonResponse(500, { error: err?.message || 'Internal Server Error' });
+  }
 }
